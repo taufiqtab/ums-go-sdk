@@ -5,9 +5,26 @@ import (
 	ums "github.com/taufiqtab/ums-go-sdk"
 )
 
-// AuthMiddleware returns a Fiber handler that validates the Bearer token
-// and stores the Claims in c.Locals("ums_user").
+// AuthMiddleware returns a Fiber handler that validates the Bearer token,
+// auto-resolves modules (from cache or API), and stores Claims in c.Locals("ums_user").
 func AuthMiddleware(client *ums.Client) fiber.Handler {
+	return func(c *fiber.Ctx) error {
+		auth := c.Get("Authorization")
+		if len(auth) < 8 || auth[:7] != "Bearer " {
+			return c.Status(401).JSON(fiber.Map{"message": "unauthorized"})
+		}
+		claims, err := client.ValidateTokenWithModules(c.UserContext(), auth[7:])
+		if err != nil {
+			return c.Status(401).JSON(fiber.Map{"message": "invalid token"})
+		}
+		c.Locals("ums_user", claims)
+		return c.Next()
+	}
+}
+
+// AuthMiddlewareLight returns a Fiber handler that only validates the JWT signature
+// without resolving modules. Use for endpoints that don't need permission checks.
+func AuthMiddlewareLight(client *ums.Client) fiber.Handler {
 	return func(c *fiber.Ctx) error {
 		auth := c.Get("Authorization")
 		if len(auth) < 8 || auth[:7] != "Bearer " {

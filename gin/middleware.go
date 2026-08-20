@@ -7,9 +7,28 @@ import (
 	ums "github.com/taufiqtab/ums-go-sdk"
 )
 
-// AuthMiddleware returns a Gin handler that validates the Bearer token
-// and stores the Claims in c.Get("ums_user").
+// AuthMiddleware returns a Gin handler that validates the Bearer token,
+// auto-resolves modules (from cache or API), and stores Claims in c.Get("ums_user").
 func AuthMiddleware(client *ums.Client) gin.HandlerFunc {
+	return func(c *gin.Context) {
+		auth := c.GetHeader("Authorization")
+		if len(auth) < 8 || auth[:7] != "Bearer " {
+			c.AbortWithStatusJSON(http.StatusUnauthorized, gin.H{"message": "unauthorized"})
+			return
+		}
+		claims, err := client.ValidateTokenWithModules(c.Request.Context(), auth[7:])
+		if err != nil {
+			c.AbortWithStatusJSON(http.StatusUnauthorized, gin.H{"message": "invalid token"})
+			return
+		}
+		c.Set("ums_user", claims)
+		c.Next()
+	}
+}
+
+// AuthMiddlewareLight returns a Gin handler that only validates the JWT signature
+// without resolving modules. Use for endpoints that don't need permission checks.
+func AuthMiddlewareLight(client *ums.Client) gin.HandlerFunc {
 	return func(c *gin.Context) {
 		auth := c.GetHeader("Authorization")
 		if len(auth) < 8 || auth[:7] != "Bearer " {

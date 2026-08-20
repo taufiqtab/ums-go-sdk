@@ -11,9 +11,28 @@ type contextKey string
 // UserContextKey is the key used to store Claims in the request context.
 const UserContextKey contextKey = "ums_user"
 
-// AuthMiddleware returns an HTTP middleware that validates the Bearer token
-// and stores the Claims in the request context.
+// AuthMiddleware returns an HTTP middleware that validates the Bearer token,
+// auto-resolves modules (from cache or API), and stores Claims in context.
 func (c *Client) AuthMiddleware(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		token := extractBearer(r)
+		if token == "" {
+			http.Error(w, `{"message":"unauthorized"}`, http.StatusUnauthorized)
+			return
+		}
+		claims, err := c.ValidateTokenWithModules(r.Context(), token)
+		if err != nil {
+			http.Error(w, `{"message":"invalid token"}`, http.StatusUnauthorized)
+			return
+		}
+		ctx := context.WithValue(r.Context(), UserContextKey, claims)
+		next.ServeHTTP(w, r.WithContext(ctx))
+	})
+}
+
+// AuthMiddlewareLight returns an HTTP middleware that only validates the JWT signature
+// without resolving modules. Use this for endpoints that don't need permission checks.
+func (c *Client) AuthMiddlewareLight(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		token := extractBearer(r)
 		if token == "" {
